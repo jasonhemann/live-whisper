@@ -1,0 +1,121 @@
+#+title: live-whisper
+
+A small local helper command for live transcription and translation.
+
+* Use context
+
+This repository contains one terminal helper for the current macOS live
+caption/translation workflow:
+
+#+begin_example
+browser/system audio
+  -> Speakers+BlackHole
+  -> BlackHole 2ch as macOS default input
+  -> live-whisper
+  -> whisper-stream
+  -> terminal text, or OUT file when requested
+#+end_example
+
+The command is meant for occasional interactive use.  macOS owns audio
+routing, Homebrew owns the installed binaries, and ~hf~ owns the model
+cache.  ~live-whisper~ only resolves the managed model path and invokes
+~whisper-stream~ with the small set of defaults used for this workflow.
+
+* Principle
+
+This helper orchestrates tool-managed systems and leaves artifacts under
+their managers.
+
+- Homebrew owns runtime binaries.
+- ~hf~ owns Hugging Face model acquisition and cache paths.
+- ~whisper-stream~ owns model loading and audio runtime errors.
+- The helper only turns a small human command into the longer command
+  line the underlying tools expect, and validates only its own command
+  shape.
+
+* ~live-whisper~
+
+~live-whisper~ runs live speech transcription or translation from macOS
+default input using ~whisper-stream~.  For the intended browser/system
+audio workflow, macOS should route audio to BlackHole and set BlackHole
+as the default input.
+
+The model path is resolved through ~hf~ at runtime:
+
+#+begin_src bash
+MODEL_PATH="$(hf download ggerganov/whisper.cpp <model-file> --quiet)"
+#+end_src
+
+Cached artifacts are reused.
+
+** macOS audio setup
+
+For browser/system audio:
+
+#+begin_example
+System Settings -> Sound -> Output -> Speakers+BlackHole
+System Settings -> Sound -> Input  -> BlackHole 2ch
+#+end_example
+
+Also check:
+
+#+begin_example
+System Settings -> Privacy & Security -> Microphone
+#+end_example
+
+Enable the terminal app used to run ~live-whisper~.
+
+The ~BlackHole 2ch~ input meter should move while browser audio is
+playing.  If it does not move, Whisper is not receiving audio.
+
+The helper records from macOS default input.
+
+** Usage
+
+#+begin_src bash
+live-whisper en
+live-whisper ru
+OUT=/tmp/live-transcript.txt live-whisper en
+live-whisper ru ggml-some-model.bin
+#+end_src
+
+Task selection is fixed by language:
+
+- ~en~ transcribes.
+- any other language code translates to English.
+- ~auto~ asks Whisper to detect the source language and translate to
+  English.
+
+Prefer a known language code over ~auto~ when possible.
+
+The default model file is ~ggml-large-v3-q5_0.bin~ from
+~ggerganov/whisper.cpp~.  Pass another ~ggml*.bin~ filename from that
+repository when needed.
+
+Without ~OUT~, transcript text is printed only to the terminal and
+is not intentionally saved beyond terminal scrollback.
+
+Tuning is environment-variable based:
+
+#+begin_src bash
+VAD=0.6 LENGTH_MS=10000 live-whisper ru
+OUT=/tmp/live-transcript.txt live-whisper en
+#+end_src
+
+** Install
+
+The repository copy is the source of truth.  Install by symlinking the
+script into a directory already on ~PATH~:
+
+#+begin_src bash
+ln -s ~/Code/live-whisper/bin/live-whisper ~/.local/bin/live-whisper
+#+end_src
+
+** Maintenance
+
+Run:
+
+#+begin_src bash
+live-whisper --help
+shellcheck bin/live-whisper
+#+end_src

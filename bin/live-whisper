@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+prog="$(basename "$0")"
+
+usage() {
+  printf 'Usage:\n'
+  printf '  %s [options] <language-code> [model-filename]\n\n' "$prog"
+  printf 'Live transcription/translation from macOS default input using Homebrew'\''s\n'
+  printf 'whisper-stream and Hugging Face'\''s managed cache.\n\n'
+  printf 'Prerequisite macOS setup for browser/system audio:\n'
+  printf '  System Settings -> Sound -> Output -> Speakers+BlackHole\n'
+  printf '  System Settings -> Sound -> Input  -> BlackHole 2ch\n'
+  printf '  System Settings -> Privacy & Security -> Microphone -> enable Terminal/iTerm\n\n'
+  printf 'Common examples:\n'
+  printf '  %s en\n' "$prog"
+  printf '      Transcribe English audio to the terminal.\n\n'
+  printf '  %s ru\n' "$prog"
+  printf '      Translate Russian audio to English in the terminal.\n\n'
+  printf '  OUT=/tmp/live-transcript.txt %s en\n' "$prog"
+  printf '      Transcribe English and also write a transcript file.\n\n'
+  printf '  %s ru ggml-some-model.bin\n' "$prog"
+  printf '      Translate Russian audio with another model file from ggerganov/whisper.cpp.\n\n'
+  printf 'Arguments:\n'
+  printf '  language-code\n'
+  printf '      Whisper language code, such as en, ru, uk, sr, be, sk, or auto.\n'
+  printf '      en transcribes. Every other language code, including auto, translates\n'
+  printf '      to English. Prefer a known language code over auto when possible.\n\n'
+  printf '  model-filename\n'
+  printf '      Defaults to ggml-large-v3-q5_0.bin.\n\n'
+  printf 'Options:\n'
+  printf '  -h, --help\n'
+  printf '      Show this help text and exit.\n\n'
+  printf 'Environment overrides:\n'
+  printf '  OUT          transcript file path\n'
+  printf '  VAD          voice activity threshold, default 0.7\n'
+  printf '  LENGTH_MS    sliding-window length, default 12000\n'
+  printf '  THREADS      worker threads, default 8\n'
+  printf '  BEAM_SIZE    beam search size, default 5\n'
+  printf '  MAX_TOKENS   maximum tokens per audio chunk, default 128\n'
+  printf '  STEP_MS      audio step size, default 0\n'
+}
+
+die() {
+  printf 'Error: %s\n\n' "$*" >&2
+  usage >&2
+  exit 2
+}
+
+require_command() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    printf 'Error: required command not found: %s\n' "$1" >&2
+    exit 127
+  fi
+}
+
+model_file="ggml-large-v3-q5_0.bin"
+
+case "${1:-}" in
+  -h|--help|help)
+    usage
+    exit 0
+    ;;
+esac
+
+if (($# < 1 || $# > 2)); then
+  die "expected <language-code> and optional [model-filename]"
+fi
+
+language="$1"
+if (($# == 2)); then
+  model_file="$2"
+fi
+
+if [[ -z "$language" ]]; then
+  die "language-code must not be empty"
+fi
+
+if [[ -z "$model_file" ]]; then
+  die "model-filename must not be empty"
+fi
+
+require_command hf
+require_command whisper-stream
+
+model_path="$(hf download ggerganov/whisper.cpp "$model_file" --quiet)"
+
+args=(
+  -m "$model_path"
+  -l "$language"
+  -t "${THREADS:-8}"
+  -bs "${BEAM_SIZE:-5}"
+  -mt "${MAX_TOKENS:-128}"
+  --step "${STEP_MS:-0}"
+  --length "${LENGTH_MS:-12000}"
+  -vth "${VAD:-0.7}"
+  -nf
+)
+
+if [[ "$language" != "en" ]]; then
+  args+=(-tr)
+fi
+
+if [[ -n "${OUT:-}" ]]; then
+  args+=(-f "$OUT")
+fi
+
+exec whisper-stream "${args[@]}"
